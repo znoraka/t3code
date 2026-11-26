@@ -37,6 +37,10 @@ const MINT_TIMEOUT = Duration.seconds(20);
 // The whole discovery runs during layer init, before the window can open; a
 // hung candidate must degrade to the spawn path rather than block startup.
 const DISCOVERY_TIMEOUT = Duration.seconds(30);
+// At login the desktop and a background service start together, and whichever takes the home
+// lock first wins. When the last run adopted, wait for that server instead of out-racing it.
+const EXPECTED_SERVER_WAIT = Duration.seconds(30);
+const EXPECTED_SERVER_POLL = Duration.seconds(1);
 const HEALTH_PROBE_TIMEOUT = Duration.seconds(1);
 const HEALTH_INTERVAL_UP = Duration.seconds(10);
 const HEALTH_INTERVAL_DOWN = Duration.seconds(1);
@@ -106,6 +110,15 @@ const isProcessAlive = (pid: number): boolean => {
   }
 };
 
+export const pollForServer = <A, R>(
+  findOnce: Effect.Effect<Option.Option<A>, never, R>,
+): Effect.Effect<Option.Option<A>, never, R> =>
+  findOnce.pipe(
+    Effect.repeat({ schedule: Schedule.spaced(EXPECTED_SERVER_POLL), until: Option.isSome }),
+    Effect.timeoutOption(EXPECTED_SERVER_WAIT),
+    Effect.map(Option.flatten),
+  );
+
 const make = Effect.gen(function* () {
   const config = yield* DesktopConfig.DesktopConfig;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -114,6 +127,10 @@ const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
   const runtimeStatePath = environment.path.join(environment.stateDir, "server-runtime.json");
+  const adoptionExpectedPath = environment.path.join(
+    environment.stateDir,
+    "desktop-adoption-expected",
+  );
 
   const probeEnvironmentDescriptor = Effect.fn("DesktopAdoptedServer.probeEnvironmentDescriptor")(
     function* (origin: URL) {
@@ -278,17 +295,7 @@ const make = Effect.gen(function* () {
     } satisfies AdoptedServerConnection);
   });
 
-  const discover = Effect.gen(function* () {
-    if (config.disableAdoptExistingServer) {
-      yield* logAdoptedInfo("adoption disabled via T3CODE_DESKTOP_NO_ADOPT");
-      return Option.none<AdoptedServerConnection>();
-    }
-    // Development requires an explicit T3CODE_PORT and always wants its own
-    // child; an explicit port in production is treated the same way.
-    if (environment.isDevelopment || Option.isSome(environment.configuredBackendPort)) {
-      return Option.none<AdoptedServerConnection>();
-    }
-
+  const findOnce = Effect.gen(function* () {
     const candidates = new Map<string, URL>();
     const persisted = yield* readRuntimeStateCandidate;
     if (Option.isSome(persisted)) {
@@ -313,8 +320,31 @@ const make = Effect.gen(function* () {
         cause: String(cause),
       }).pipe(Effect.as(Option.none<AdoptedServerConnection>())),
     ),
-    Effect.withSpan("desktop.adoptedServer.discover"),
   );
+
+  const discover = Effect.gen(function* () {
+    if (config.disableAdoptExistingServer) {
+      yield* logAdoptedInfo("adoption disabled via T3CODE_DESKTOP_NO_ADOPT");
+      return Option.none<AdoptedServerConnection>();
+    }
+    // Development requires an explicit T3CODE_PORT and always wants its own
+    // child; an explicit port in production is treated the same way.
+    if (environment.isDevelopment || Option.isSome(environment.configuredBackendPort)) {
+      return Option.none<AdoptedServerConnection>();
+    }
+
+    const expected = yield* fileSystem
+      .exists(adoptionExpectedPath)
+      .pipe(Effect.orElseSucceed(() => false));
+    const adopted = expected ? yield* pollForServer(findOnce) : yield* findOnce;
+    if (Option.isSome(adopted)) {
+      yield* fileSystem.writeFileString(adoptionExpectedPath, "").pipe(Effect.ignore);
+    } else if (expected) {
+      yield* logAdoptedWarning("the server adopted last run never came up; will spawn instead");
+      yield* fileSystem.remove(adoptionExpectedPath).pipe(Effect.ignore);
+    }
+    return adopted;
+  }).pipe(Effect.withSpan("desktop.adoptedServer.discover"));
 
   const decide = yield* Effect.cached(discover);
 

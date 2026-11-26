@@ -46,7 +46,7 @@ T3CODE_HOST=127.0.0.1
 
 ## Using it with the desktop app
 
-When the desktop app starts and a T3 Code server is already running against your data directory—the background service, or one started by hand with `npx t3`—the desktop connects to that server instead of starting a second one on the same database. It only adopts a server it can verify uses its own data directory; otherwise it starts a bundled server as usual. Set `T3CODE_DESKTOP_NO_ADOPT=1` before launching the desktop app to always start a separate bundled server.
+When the desktop app starts and a T3 Code server is already running against your data directory—the background service, or one started by hand with `npx t3`—the desktop connects to that server instead of starting a second one on the same database. It only adopts a server it can verify uses its own data directory; otherwise it starts a bundled server as usual. If it connected to a server on its last launch, it waits up to 30 seconds for that server at startup, so a background service that is still starting after you sign in is not replaced by a second server. Set `T3CODE_DESKTOP_NO_ADOPT=1` before launching the desktop app to always start a separate bundled server.
 
 ## Keep the server responsive under memory pressure (Linux)
 
