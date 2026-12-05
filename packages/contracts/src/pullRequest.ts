@@ -13,7 +13,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { SourceControlProviderKind } from "./sourceControl.ts";
+import { SourceControlFailureReason, SourceControlProviderKind } from "./sourceControl.ts";
 
 /**
  * "involved" is fork-only: every pull request the viewer took part in without authoring — asked
@@ -440,6 +440,7 @@ export const PullRequestListProjectError = Schema.Struct({
   projectId: ProjectId,
   projectTitle: TrimmedNonEmptyString,
   message: TrimmedNonEmptyString,
+  reason: Schema.optional(SourceControlFailureReason),
 });
 export type PullRequestListProjectError = typeof PullRequestListProjectError.Type;
 
