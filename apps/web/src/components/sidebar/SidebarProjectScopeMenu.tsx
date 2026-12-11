@@ -20,6 +20,7 @@ import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { shortcutLabelForCommand } from "~/keybindings";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
+import { textDirection } from "~/textDirection";
 import { ProjectRowActions } from "../ProjectComboboxRow";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -400,6 +401,7 @@ export function SidebarProjectScopeMenu({
                 {/* [FORK] lempire: name tinted by machine */}
                 <span
                   className="min-w-0 truncate text-sm"
+                  dir={project ? textDirection(label) : undefined}
                   style={
                     project
                       ? projectAccentNameStyle(projectAccentColors(project, accentByEnvironmentId))
