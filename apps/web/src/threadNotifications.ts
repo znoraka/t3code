@@ -92,6 +92,8 @@ const NOTE_GAP_SECONDS = 0.05;
 
 /** Called from a gesture so browsers allow later background playback. */
 export function unlockNotificationAudio() {
+  // Firefox's dom.webaudio.enabled=false removes AudioContext.
+  if (typeof AudioContext === "undefined") return;
   audioContext ??= new AudioContext();
   void audioContext.resume().catch(() => undefined);
 }
