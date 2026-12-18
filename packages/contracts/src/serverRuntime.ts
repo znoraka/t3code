@@ -6,6 +6,12 @@ import * as Schema from "effect/Schema";
  * Read by `t3 pair` discovery and by the desktop app when deciding whether to
  * adopt an already-running server instead of spawning its own.
  */
+export const RuntimeConnectTunnel = Schema.Struct({
+  pid: Schema.Int,
+  hostname: Schema.String.check(Schema.isPattern(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i)),
+  unreachable: Schema.Boolean,
+});
+
 export const PersistedServerRuntimeState = Schema.Struct({
   // Schema version of this file, not the server build. See `serverVersion`.
   version: Schema.Literal(1),
@@ -15,6 +21,7 @@ export const PersistedServerRuntimeState = Schema.Struct({
   privateNetworkOnly: Schema.optional(Schema.Boolean),
   port: Schema.Int,
   origin: Schema.String,
+  connectTunnel: Schema.optional(RuntimeConnectTunnel),
   // Present when the server fronts a dev web server (VITE_DEV_SERVER_URL).
   // Dev is single-origin: browsers must pair through this URL, not `origin`.
   devUrl: Schema.optional(Schema.String),

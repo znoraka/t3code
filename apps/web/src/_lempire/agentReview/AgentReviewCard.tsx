@@ -18,7 +18,7 @@ import { RefreshIcon } from "../../components/ui/refresh-icon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { cn } from "../../lib/utils";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { useThreadShells } from "../../state/entities";
+import { useQuietThreadShells } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useReviewOfRecord } from "./usePlandropReport";
 import {
@@ -201,7 +201,7 @@ export function AgentReviewCard({
   activityPending: boolean;
   onOpenExternal?: ((url: string) => void) | undefined;
 }) {
-  const allThreads = useThreadShells();
+  const allThreads = useQuietThreadShells(true);
   const navigate = useNavigate();
   const { lookup, refresh, refreshing } = useReviewOfRecord(environmentId, detail, activityPending);
 

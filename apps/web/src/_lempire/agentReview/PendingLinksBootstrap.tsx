@@ -3,11 +3,11 @@ import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useEffect } from "react";
 
-import { useThreadShells } from "../../state/entities";
+import { useQuietThreadShells } from "../../state/entities";
 import { forgetPendingLink, readPendingLinks } from "./pendingLinks";
 
 export function PendingLinksBootstrap() {
-  const threads = useThreadShells();
+  const threads = useQuietThreadShells(true);
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });

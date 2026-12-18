@@ -12,7 +12,7 @@ import type * as ServerConfig from "./config.ts";
 
 // The schema lives in contracts so the desktop app can decode the state file
 // when deciding whether to adopt an already-running server.
-export { PersistedServerRuntimeState } from "@t3tools/contracts";
+export { PersistedServerRuntimeState, RuntimeConnectTunnel } from "@t3tools/contracts";
 
 export class ServerRuntimeStateError extends Schema.TaggedError<ServerRuntimeStateError>()(
   "ServerRuntimeStateError",
