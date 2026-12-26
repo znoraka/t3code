@@ -6,12 +6,13 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
 import {
   DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS,
   currentDesktopBootstrapToken,
@@ -42,7 +43,7 @@ const config = {
 };
 
 describe("DesktopLocalEnvironmentAuth", () => {
-  it.effect("exchanges the desktop bootstrap credential only once", () =>
+  it.effect("exchanges the desktop bootstrap credential once until the session nears expiry", () =>
     Effect.gen(function* () {
       const requestCount = yield* Ref.make(0);
       const waiting = yield* Deferred.make<void>();
@@ -50,13 +51,13 @@ describe("DesktopLocalEnvironmentAuth", () => {
       const layerHttpClient = Layer.succeed(
         HttpClient.HttpClient,
         HttpClient.make((request) =>
-          Ref.update(requestCount, (count) => count + 1).pipe(
-            Effect.as(
+          Ref.updateAndGet(requestCount, (count) => count + 1).pipe(
+            Effect.map((count) =>
               HttpClientResponse.fromWeb(
                 request,
                 new Response(
                   JSON.stringify({
-                    access_token: "desktop-bearer-token",
+                    access_token: `desktop-bearer-token-${count}`,
                     issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
                     token_type: "Bearer",
                     expires_in: 3600,
@@ -94,21 +95,80 @@ describe("DesktopLocalEnvironmentAuth", () => {
         ),
       );
 
-      const [first, second] = yield* Effect.gen(function* () {
+      yield* Effect.gen(function* () {
         const auth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
-        const tokens = yield* Effect.all([auth.getBearerToken, auth.getBearerToken]).pipe(
-          Effect.forkChild,
-        );
+        const tokens = yield* Effect.all([auth.getBearerToken, auth.getBearerToken], {
+          concurrency: "unbounded",
+        }).pipe(Effect.forkChild);
         yield* Deferred.await(waiting);
         yield* TestClock.adjust(Duration.seconds(16));
         assert.strictEqual(yield* Ref.get(requestCount), 0);
         yield* Deferred.succeed(ready, true);
-        return yield* Fiber.join(tokens);
+        assert.deepStrictEqual(yield* Fiber.join(tokens), [
+          "desktop-bearer-token-1",
+          "desktop-bearer-token-1",
+        ]);
+        assert.strictEqual(yield* Ref.get(requestCount), 1);
+        yield* TestClock.adjust(Duration.minutes(58));
+        assert.strictEqual(yield* auth.getBearerToken, "desktop-bearer-token-1");
+        assert.strictEqual(yield* Ref.get(requestCount), 1);
+        yield* TestClock.adjust(Duration.minutes(1));
+        assert.strictEqual(yield* auth.getBearerToken, "desktop-bearer-token-2");
+        assert.strictEqual(yield* auth.getBearerToken, "desktop-bearer-token-2");
+        assert.strictEqual(yield* Ref.get(requestCount), 2);
+        yield* auth.forgetBearerToken("desktop-bearer-token-1");
+        assert.strictEqual(yield* auth.getBearerToken, "desktop-bearer-token-2");
+        assert.strictEqual(yield* Ref.get(requestCount), 2);
+        yield* auth.forgetBearerToken("desktop-bearer-token-2");
+        assert.strictEqual(yield* auth.getBearerToken, "desktop-bearer-token-3");
+        assert.strictEqual(yield* auth.getBearerToken, "desktop-bearer-token-3");
+        assert.strictEqual(yield* Ref.get(requestCount), 3);
       }).pipe(Effect.provide(layerTest));
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
 
-      assert.strictEqual(first, "desktop-bearer-token");
-      assert.strictEqual(second, "desktop-bearer-token");
-      assert.strictEqual(yield* Ref.get(requestCount), 1);
+  it.effect("signs in to an adopted server again once its session expires or is refused", () =>
+    Effect.gen(function* () {
+      const signIns = yield* Ref.make(0);
+      const session = (count: number) =>
+        Clock.currentTimeMillis.pipe(
+          Effect.map((now) => ({ token: `adopted-${count}`, expiresAtMs: now + 3_600_000 })),
+        );
+      const adopted = {
+        httpBaseUrl: config.httpBaseUrl,
+        port: 3773,
+        serverLabel: "Service",
+        session: yield* session(0),
+        signIn: Ref.updateAndGet(signIns, (count) => count + 1).pipe(Effect.flatMap(session)),
+      } satisfies DesktopAdoptedServer.AdoptedServerConnection;
+
+      yield* Effect.gen(function* () {
+        const auth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
+        assert.strictEqual(yield* auth.getBearerToken, "adopted-0");
+        assert.strictEqual(yield* auth.getBearerToken, "adopted-0");
+        yield* auth.forgetBearerToken("adopted-0");
+        assert.strictEqual(yield* auth.getBearerToken, "adopted-1");
+        yield* TestClock.adjust(Duration.hours(1));
+        assert.strictEqual(yield* auth.getBearerToken, "adopted-2");
+      }).pipe(
+        Effect.provide(
+          DesktopLocalEnvironmentAuth.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(DesktopBackendPool.DesktopBackendPool, {
+                  list: Effect.succeed([]),
+                } as unknown as DesktopBackendPool.DesktopBackendPool["Service"]),
+                Layer.succeed(
+                  HttpClient.HttpClient,
+                  HttpClient.make(() => Effect.die("an adopted server signs in through signIn")),
+                ),
+                NodeCrypto.layerMac,
+                DesktopAdoptedServer.layerTest(Option.some(adopted)),
+              ),
+            ),
+          ),
+        ),
+      );
     }).pipe(Effect.provide(TestClock.layer())),
   );
 

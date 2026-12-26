@@ -18,7 +18,7 @@ import {
   type ReviewRowBadge,
 } from "@t3tools/client-runtime/_lempire/review-of-record";
 import { scopeProjectRef, scopedProjectKey } from "@t3tools/client-runtime/environment";
-import type { PullRequestListInput } from "@t3tools/contracts";
+import type { PullRequestListInput } from "@t3tools/contracts/pullRequest";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   AlertCircleIcon,
@@ -32,7 +32,7 @@ import {
 import { memo, useCallback, useMemo, useState } from "react";
 
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
-import type { EnvironmentPullRequestEntry } from "~/components/pullRequest/pullRequestList.logic";
+import type { EnvironmentPullRequestEntry } from "@t3tools/client-runtime/pull-request-list-merge";
 import { Button } from "~/components/ui/button";
 import {
   Select,

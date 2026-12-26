@@ -12,7 +12,8 @@ import {
   pullRequestRowKey,
   sliceSettled,
 } from "@t3tools/client-runtime/_lempire/pull-request-sections";
-import type { EnvironmentId, PullRequestListEntry } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestListEntry } from "@t3tools/contracts/pullRequest";
 
 /** A listing row plus the environment that answered for it. */
 export type PullRequestFeedEntry = PullRequestListEntry & {

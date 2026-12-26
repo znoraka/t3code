@@ -1,4 +1,4 @@
-import type { PlandropReport } from "@t3tools/contracts";
+import type { PlandropReport } from "@t3tools/contracts/_lempire/plandropReport";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

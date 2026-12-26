@@ -6,7 +6,7 @@
 // decision (`resolveReviewOfRecord`), so the two surfaces cannot disagree about
 // whether a verdict still holds.
 import type { PullRequestReview } from "@t3tools/client-runtime/_lempire/review-of-record";
-import type { PlandropReport } from "@t3tools/contracts";
+import type { PlandropReport } from "@t3tools/contracts/_lempire/plandropReport";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";

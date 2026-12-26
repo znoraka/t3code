@@ -9,7 +9,8 @@ import {
   type ReviewVariant,
 } from "@t3tools/client-runtime/_lempire/review-variant";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import type { EnvironmentId, ProjectId, ThreadLinkedPullRequest } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadLinkedPullRequest } from "@t3tools/contracts/threadPullRequest";
 import { useCallback } from "react";
 
 import { createNewTaskDraft, setComposerDraftText } from "../../state/use-composer-drafts";

@@ -1,4 +1,4 @@
-import type { AuthClientPresentationMetadata } from "@t3tools/contracts";
+import type { AuthClientPresentationMetadata } from "@t3tools/contracts/auth";
 import { requireOptionalNativeModule } from "expo";
 import { Platform } from "react-native";
 

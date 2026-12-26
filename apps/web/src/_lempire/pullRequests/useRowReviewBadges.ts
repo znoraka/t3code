@@ -16,7 +16,7 @@ import {
   reviewStalenessSnapshot,
   subscribeReviewStaleness,
 } from "@t3tools/client-runtime/_lempire/review-staleness-store";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMemo, useSyncExternalStore } from "react";
 
 import { connectionAtomRuntime } from "../../connection/runtime";

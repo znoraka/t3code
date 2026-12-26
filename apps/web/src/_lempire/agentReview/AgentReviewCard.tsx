@@ -1,7 +1,9 @@
 // [FORK] lempire: agent-review card at the top of upstream's PR summary tab.
 // Reads the environment's plandrop index (server `_lempire/PlandropReports`), so the
 // review of record shows even when it ran on another machine or an unlinked thread.
-import type { EnvironmentId, PlandropReport, PullRequestDetailView } from "@t3tools/contracts";
+import type { PlandropReport } from "@t3tools/contracts/_lempire/plandropReport";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestDetailView } from "@t3tools/contracts/pullRequest";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import {

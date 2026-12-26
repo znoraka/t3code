@@ -6,7 +6,7 @@ import type {
   PlandropReport,
   PlandropReportsResult,
   PlandropVerdictState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/_lempire/plandropReport";
 
 /** A full agent review never finishes faster than this. */
 const MIN_REVIEW_DURATION_MS = 15 * 60_000;

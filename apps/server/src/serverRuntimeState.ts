@@ -1,4 +1,4 @@
-import { PersistedServerRuntimeState } from "@t3tools/contracts";
+import { PersistedServerRuntimeState } from "@t3tools/contracts/serverRuntime";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -12,7 +12,10 @@ import type * as ServerConfig from "./config.ts";
 
 // The schema lives in contracts so the desktop app can decode the state file
 // when deciding whether to adopt an already-running server.
-export { PersistedServerRuntimeState, RuntimeConnectTunnel } from "@t3tools/contracts";
+export {
+  PersistedServerRuntimeState,
+  RuntimeConnectTunnel,
+} from "@t3tools/contracts/serverRuntime";
 
 export class ServerRuntimeStateError extends Schema.TaggedError<ServerRuntimeStateError>()(
   "ServerRuntimeStateError",

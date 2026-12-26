@@ -17,10 +17,12 @@ import {
   reviewStalenessSnapshot,
   subscribeReviewStaleness,
 } from "@t3tools/client-runtime/_lempire/review-staleness-store";
-import { EnvironmentId, type PullRequestListInput } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestListInput } from "@t3tools/contracts/pullRequest";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import { appAtomRegistry } from "../../state/atom-registry";

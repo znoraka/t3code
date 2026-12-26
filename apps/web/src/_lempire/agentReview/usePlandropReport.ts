@@ -12,7 +12,8 @@ import {
   type ReviewLookup,
 } from "@t3tools/client-runtime/_lempire/review-of-record";
 import { recordReviewStaleness } from "@t3tools/client-runtime/_lempire/review-staleness-store";
-import type { EnvironmentId, PullRequestDetailView } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestDetailView } from "@t3tools/contracts/pullRequest";
 import { useEffect, useRef } from "react";
 
 import { connectionAtomRuntime } from "../../connection/runtime";

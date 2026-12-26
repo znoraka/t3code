@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, type PullRequestListEntry } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestListEntry } from "@t3tools/contracts/pullRequest";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildPullRequestFeed, mergeFeedBucket } from "./pullRequestFeed";

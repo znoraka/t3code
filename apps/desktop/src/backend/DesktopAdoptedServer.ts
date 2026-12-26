@@ -4,11 +4,9 @@
 // Skipped in development, when T3CODE_PORT is set, and when T3CODE_DESKTOP_NO_ADOPT=1.
 
 import { bootstrapRemoteBearerSession } from "@t3tools/client-runtime/authorization";
-import {
-  ExecutionEnvironmentDescriptor,
-  PairingMintResult,
-  PersistedServerRuntimeState,
-} from "@t3tools/contracts";
+import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import { PairingMintResult, PersistedServerRuntimeState } from "@t3tools/contracts/serverRuntime";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -21,8 +19,11 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -49,11 +50,18 @@ const HEALTH_INTERVAL_IDLE = Duration.seconds(2);
 const { logInfo: logAdoptedInfo, logWarning: logAdoptedWarning } =
   DesktopObservability.makeComponentLogger("desktop-adopted-server");
 
+export interface AdoptedServerSession {
+  readonly token: string;
+  readonly expiresAtMs: number;
+}
+
 export interface AdoptedServerConnection {
   readonly httpBaseUrl: URL;
   readonly port: number;
   readonly serverLabel: string;
-  readonly accessToken: string;
+  readonly session: AdoptedServerSession;
+  /** Mints and exchanges a new credential, for when `session` expires or the server refuses it. */
+  readonly signIn: Effect.Effect<AdoptedServerSession, AdoptedServerMintError>;
 }
 
 export interface AdoptedBackendInstanceSpec {
@@ -237,6 +245,27 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const mint = (origin: URL) =>
+    mintAdoptionCredential(origin).pipe(Effect.scoped, Effect.timeout(MINT_TIMEOUT));
+
+  const exchange = Effect.fn("desktop.adoptedServer.exchange")(function* (
+    origin: URL,
+    credential: string,
+  ) {
+    const session = yield* bootstrapRemoteBearerSession({
+      httpBaseUrl: origin.origin,
+      credential,
+      clientMetadata: {
+        label: "T3 Code Desktop",
+        deviceType: "desktop",
+      },
+    }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+    return {
+      token: session.access_token,
+      expiresAtMs: (yield* Clock.currentTimeMillis) + session.expires_in * 1_000,
+    } satisfies AdoptedServerSession;
+  });
+
   const tryAdoptCandidate = Effect.fn("desktop.adoptedServer.tryAdoptCandidate")(function* (
     origin: URL,
   ) {
@@ -248,25 +277,14 @@ const make = Effect.gen(function* () {
       origin: origin.origin,
       serverLabel: descriptor.value.label,
     });
-    const minted = yield* mintAdoptionCredential(origin).pipe(
-      Effect.scoped,
-      Effect.timeout(MINT_TIMEOUT),
-      Effect.option,
-    );
+    const minted = yield* mint(origin).pipe(Effect.option);
     if (Option.isNone(minted)) {
       yield* logAdoptedWarning("could not mint an adoption credential; will spawn instead", {
         origin: origin.origin,
       });
       return Option.none<AdoptedServerConnection>();
     }
-    const session = yield* bootstrapRemoteBearerSession({
-      httpBaseUrl: origin.origin,
-      credential: minted.value.token,
-      clientMetadata: {
-        label: "T3 Code Desktop",
-        deviceType: "desktop",
-      },
-    }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.option);
+    const session = yield* exchange(origin, minted.value.token).pipe(Effect.option);
     if (Option.isNone(session)) {
       // The classic cause: a T3 server on the default port that reads a
       // different data directory, so our minted token is unknown to it.
@@ -291,7 +309,11 @@ const make = Effect.gen(function* () {
       httpBaseUrl: new URL(origin.origin),
       port,
       serverLabel: descriptor.value.label,
-      accessToken: session.value.access_token,
+      session: session.value,
+      signIn: mint(origin).pipe(
+        Effect.flatMap(({ token }) => exchange(origin, token)),
+        Effect.mapError((cause) => new AdoptedServerMintError({ reason: String(cause) })),
+      ),
     } satisfies AdoptedServerConnection);
   });
 

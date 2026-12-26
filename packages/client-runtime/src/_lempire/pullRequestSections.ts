@@ -2,7 +2,7 @@
 //
 // The buckets are the host's own answers — one listing per involvement — rather than one feed
 // re-partitioned client-side, so "needs your review" means the host said so.
-import type { PullRequestListEntry } from "@t3tools/contracts";
+import type { PullRequestListEntry } from "@t3tools/contracts/pullRequest";
 
 /** Merged rows shown before the reader has to ask for the rest. */
 export const SETTLED_INITIAL_COUNT = 5;

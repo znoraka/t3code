@@ -13,7 +13,7 @@ import { REVIEW_VARIANTS } from "@t3tools/client-runtime/_lempire/review-variant
 import { relativeTime } from "@t3tools/client-runtime/_lempire/pull-request-sections";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { useNavigation } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo } from "react";

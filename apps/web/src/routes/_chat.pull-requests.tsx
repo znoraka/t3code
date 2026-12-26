@@ -1,7 +1,7 @@
 // [FORK] lempire: the page is the fork's (see _lempire/pullRequests), which renders either its
 // triage list or upstream's own page per the saved layout. The search contract is upstream's.
 
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

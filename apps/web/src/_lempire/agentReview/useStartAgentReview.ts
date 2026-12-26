@@ -5,7 +5,8 @@
 // is checked out: the review skill reads the PR through `gh`. The PR link is
 // remembered for the draft's thread id and applied once the thread exists.
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, PullRequestDetail } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestDetail } from "@t3tools/contracts/pullRequest";
 import { useCallback } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";

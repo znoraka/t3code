@@ -5,7 +5,8 @@
 // The pending link is keyed on the thread id the draft will use and written
 // (see PendingLinksBootstrap) once that shell shows up. Persisted so a reload
 // between opening the draft and sending does not lose it.
-import type { ThreadId, ThreadLinkedPullRequest } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadLinkedPullRequest } from "@t3tools/contracts/threadPullRequest";
 
 const STORAGE_KEY = "t3code:agent-review-pending-links";
 const MAX_AGE_MS = 7 * 24 * 60 * 60_000;

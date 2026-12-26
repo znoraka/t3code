@@ -257,7 +257,7 @@ const buildConfig = (base: ConfigContext["config"]): ExpoConfig => ({
   slug: "t3-code",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
-  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.2",
+  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.3",
   // [FORK] app.json pins runtimeVersion for the self-hosted OTA server; fall
   // back to upstream's policy when it is absent.
   runtimeVersion: base.runtimeVersion ?? {
@@ -506,6 +506,7 @@ const buildConfig = (base: ConfigContext["config"]): ExpoConfig => ({
     // Mods run in reverse order; expo-widgets must create and wipe the target before assets are added.
     ...(!isIosPersonalTeamBuild ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
+    "./plugins/withAndroidOptionalHardwareFeatures.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",
     "./plugins/withAndroidModernPopupMenu.cjs",

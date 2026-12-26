@@ -13,7 +13,7 @@ import {
   reviewBadgeKey,
   type ReviewRowBadge,
 } from "@t3tools/client-runtime/_lempire/review-of-record";
-import type { PullRequestListEntry } from "@t3tools/contracts";
+import type { PullRequestListEntry } from "@t3tools/contracts/pullRequest";
 import { mixHexColors } from "@t3tools/shared/_lempire/environmentColor";
 import { LegendList } from "@legendapp/list/react-native";
 import { memo, useCallback, useMemo } from "react";

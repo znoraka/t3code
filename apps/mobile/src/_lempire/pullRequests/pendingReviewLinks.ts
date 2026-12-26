@@ -12,8 +12,9 @@
 // thread can be linked by hand. Persisting seconds of state would mean a schema
 // in the mobile preferences store.
 import { useAtomValue } from "@effect/atom-react";
-import type { ThreadId, ThreadLinkedPullRequest } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadLinkedPullRequest } from "@t3tools/contracts/threadPullRequest";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 
 import { appAtomRegistry } from "../../state/atom-registry";

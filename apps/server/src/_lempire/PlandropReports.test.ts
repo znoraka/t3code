@@ -3,10 +3,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { lookupListReports, lookupReports, orderReports } from "./PlandropReports.ts";
 
@@ -46,7 +47,7 @@ const json = (body: unknown, status = 200) =>
 const withConfig = <A, E, R>(
   config: unknown | null,
   use: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | PlatformError, R | FileSystem.FileSystem | Path.Path> =>
+): Effect.Effect<A, E | PlatformError.PlatformError, R | FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
