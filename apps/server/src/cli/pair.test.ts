@@ -1,7 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- CLI integration exercises Node HTTP and filesystem boundaries.
 import * as NodeHttp from "node:http";
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -16,6 +15,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -50,6 +50,12 @@ import {
 
 import packageJson from "../../package.json" with { type: "json" };
 import { buildPairingAppLink } from "@t3tools/shared/remote";
+
+const makeFixtureDir = (prefix: string) =>
+  FileSystem.FileSystem.pipe(
+    Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix })),
+    Effect.provide(NodeServices.layer),
+  );
 
 const layerCliRuntime = Layer.mergeAll(
   NodeServices.layer,
@@ -194,7 +200,7 @@ describe("t3 pair", () => {
             }),
           );
 
-          const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-ipv6-test-"));
+          const baseDir = yield* makeFixtureDir("t3-pair-ipv6-test-");
           yield* persistServerRuntimeState({
             path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
             state: yield* makePersistedServerRuntimeState({
@@ -281,7 +287,7 @@ describe("t3 pair", () => {
               );
             });
 
-            const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-ts-held-"));
+            const baseDir = yield* makeFixtureDir("t3-pair-ts-held-");
             yield* persistServerRuntimeState({
               path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
               state: yield* makePersistedServerRuntimeState({
@@ -313,10 +319,104 @@ describe("t3 pair", () => {
       ).pipe(Effect.provide(layerCliRuntime)),
   );
 
+  // Tailscale itself answers 404 for a path without a handler, so a 404 does not mean the root is held.
+  // A listener the Serve config does not show must keep the port, and so must an app on Funnel, which
+  // `tailscale serve` would take off the internet.
+  it.effect("publishes at the Serve root when another app only holds a sub-path", () =>
+    withDescriptorServer((origin) =>
+      Effect.gen(function* () {
+        const fetch = yield* FetchHttpClient.Fetch;
+        const published: Array<ReadonlyArray<string>> = [];
+        const subPath = {
+          TCP: { "443": { HTTPS: true } },
+          Web: {
+            "host-a.tail.ts.net:443": {
+              Handlers: { "/app": { Proxy: "http://127.0.0.1:9000" } },
+            },
+          },
+        };
+        const subPathConfig = JSON.stringify(subPath);
+        const funnelConfig = JSON.stringify({
+          ...subPath,
+          AllowFunnel: { "host-a.tail.ts.net:443": true },
+        });
+        let serveConfig = subPathConfig;
+        let notFoundBody = "404 page not found\n";
+        const spawner = ChildProcessSpawner.make((command) => {
+          const { args } = command as unknown as { readonly args: ReadonlyArray<string> };
+          if (args[0] === "serve" && args[1] === "--bg") published.push(args);
+          const stdout =
+            args[0] === "status"
+              ? '{"BackendState":"Running","Self":{"DNSName":"host-a.tail.ts.net.","TailscaleIPs":["100.64.0.1"],"CapMap":{"https":null}}}'
+              : args[0] === "serve" && args[1] === "status"
+                ? serveConfig
+                : "";
+          return Effect.succeed(
+            ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(1),
+              exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+              exitStatus: Effect.succeed({
+                _tag: "Exited",
+                code: ChildProcessSpawner.ExitCode(0),
+              }),
+              isRunning: Effect.succeed(false),
+              kill: () => Effect.void,
+              unref: Effect.succeed(Effect.void),
+              stdin: Sink.drain,
+              stdout: Stream.make(new TextEncoder().encode(stdout)),
+              stderr: Stream.empty,
+              all: Stream.empty,
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+            }),
+          );
+        });
+
+        const baseDir = yield* makeFixtureDir("t3-pair-ts-subpath-");
+        yield* persistServerRuntimeState({
+          path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+          state: yield* makePersistedServerRuntimeState({
+            config: { host: "127.0.0.1", devUrl: undefined },
+            port: Number(new URL(origin).port),
+          }),
+        });
+
+        const pair = runCli(["pair", "--base-dir", baseDir, "--tailscale"]).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.provideService(FetchHttpClient.Fetch, async (input, init) => {
+            if (String(input).startsWith(origin)) return fetch(input, init);
+            return published.length > 0
+              ? Response.json(testDescriptor)
+              : new Response(notFoundBody, { status: 404 });
+          }),
+        );
+
+        for (const held of [
+          { config: "{}", body: "404 page not found\n" },
+          { config: subPathConfig, body: "<center>nginx</center>" },
+          { config: funnelConfig, body: "404 page not found\n" },
+        ]) {
+          serveConfig = held.config;
+          notFoundBody = held.body;
+          assert.instanceOf(yield* Effect.flip(pair), ServePortOccupiedError);
+          assert.deepEqual(published, []);
+        }
+
+        serveConfig = subPathConfig;
+        notFoundBody = "404 page not found\n";
+        const output = yield* captureStdout(pair);
+
+        assert.deepEqual(published, [["serve", "--bg", "--https=443", origin]]);
+        assert.include(output, "Pairing URL: https://host-a.tail.ts.net/pair#token=");
+      }),
+    ).pipe(Effect.provide(layerCliRuntime)),
+  );
+
   it.effect("mints a token and prints a QR pairing URL for a live server", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {
-        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-test-"));
+        const baseDir = yield* makeFixtureDir("t3-pair-test-");
         const port = Number(new URL(origin).port);
         const statePath = NodePath.join(baseDir, "userdata", "server-runtime.json");
         yield* persistServerRuntimeState({
@@ -374,7 +474,7 @@ describe("t3 pair", () => {
   it.effect("prints a machine-readable result with --json", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {
-        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-json-test-"));
+        const baseDir = yield* makeFixtureDir("t3-pair-json-test-");
         const port = Number(new URL(origin).port);
         yield* persistServerRuntimeState({
           path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
@@ -407,7 +507,7 @@ describe("t3 pair", () => {
       Effect.gen(function* () {
         // No server-runtime.json anywhere: the desktop hits this path because
         // a second server can overwrite and clear the shared state file.
-        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-origin-test-"));
+        const baseDir = yield* makeFixtureDir("t3-pair-origin-test-");
 
         const output = yield* captureStdout(
           runCli(["pair", "--json", "--origin", origin, "--base-dir", baseDir]),
@@ -428,7 +528,7 @@ describe("t3 pair", () => {
 
   it.effect("refuses an --origin that does not answer with a T3 descriptor", () =>
     Effect.gen(function* () {
-      const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-badorigin-test-"));
+      const baseDir = yield* makeFixtureDir("t3-pair-badorigin-test-");
 
       const error = yield* provideCliTestLayers(
         runCli(["pair", "--json", "--origin", "http://127.0.0.1:1", "--base-dir", baseDir]).pipe(
@@ -446,7 +546,7 @@ describe("t3 pair", () => {
   it.effect("hides --admin tokens from the connections pairing list", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {
-        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-admin-test-"));
+        const baseDir = yield* makeFixtureDir("t3-pair-admin-test-");
 
         const output = yield* captureStdout(
           runCli(["pair", "--json", "--admin", "--origin", origin, "--base-dir", baseDir]),
@@ -468,7 +568,7 @@ describe("t3 pair", () => {
   it.effect("mints a pairing grant with only the selected scopes", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {
-        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-scopes-test-"));
+        const baseDir = yield* makeFixtureDir("t3-pair-scopes-test-");
         yield* persistServerRuntimeState({
           path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
           state: yield* makePersistedServerRuntimeState({
@@ -505,7 +605,7 @@ describe("t3 pair", () => {
   it.effect("pairs through the recorded dev web URL for dev servers", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {
-        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-dev-test-"));
+        const baseDir = yield* makeFixtureDir("t3-pair-dev-test-");
         const port = Number(new URL(origin).port);
         const statePath = NodePath.join(baseDir, "dev", "server-runtime.json");
         yield* persistServerRuntimeState({
@@ -526,7 +626,7 @@ describe("t3 pair", () => {
   it.effect("refuses --tailscale before turning on Serve when the policy keeps clients local", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {
-        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-policy-test-"));
+        const baseDir = yield* makeFixtureDir("t3-pair-policy-test-");
         const policyPath = NodePath.join(baseDir, "policy.json");
         NodeFS.writeFileSync(
           policyPath,
@@ -570,7 +670,7 @@ describe("t3 pair", () => {
   it.effect("ignores runtime state whose recorded pid is no longer alive", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {
-        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3 pair pid test-"));
+        const baseDir = yield* makeFixtureDir("t3 pair pid test-");
         const statePath = NodePath.join(baseDir, "userdata", "server-runtime.json");
         const state = yield* makePersistedServerRuntimeState({
           config: { host: "127.0.0.1", devUrl: undefined },
@@ -602,7 +702,7 @@ describe("t3 pair", () => {
   it.effect("does not fall back to the shared home from a linked worktree", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {
-        const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-worktree-test-"));
+        const root = yield* makeFixtureDir("t3-pair-worktree-test-");
         const worktree = NodePath.join(root, "worktree");
         NodeFS.mkdirSync(worktree);
         NodeFS.writeFileSync(
@@ -643,9 +743,7 @@ describe("t3 pair", () => {
     withDescriptorServer(
       (origin) =>
         Effect.gen(function* () {
-          const baseDir = NodeFS.mkdtempSync(
-            NodePath.join(NodeOS.tmpdir(), "t3-pair-protocol-test-"),
-          );
+          const baseDir = yield* makeFixtureDir("t3-pair-protocol-test-");
           yield* persistServerRuntimeState({
             path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
             state: yield* makePersistedServerRuntimeState({
@@ -679,7 +777,7 @@ describe("t3 pair", () => {
   it.effect("explains a tailnet without HTTPS serve instead of running tailscale serve", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {
-        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-ts-test-"));
+        const baseDir = yield* makeFixtureDir("t3-pair-ts-test-");
         yield* persistServerRuntimeState({
           path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
           state: yield* makePersistedServerRuntimeState({
@@ -734,7 +832,7 @@ describe("t3 pair", () => {
   // localhost, 127.0.0.1 and ::1, so a specific bind needs an explanation.
   it.effect("names the bind address when Tailscale refuses it as a Serve target", () =>
     Effect.gen(function* () {
-      const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-remote-"));
+      const baseDir = yield* makeFixtureDir("t3-pair-remote-");
       yield* persistServerRuntimeState({
         path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
         state: yield* makePersistedServerRuntimeState({
@@ -804,7 +902,7 @@ describe("t3 pair", () => {
   // from a normal user, and the CLI must say how to fix it.
   it.effect("explains the operator fix when Tailscale denies the Serve config", () =>
     Effect.gen(function* () {
-      const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-remote-"));
+      const baseDir = yield* makeFixtureDir("t3-pair-remote-");
       yield* persistServerRuntimeState({
         path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
         state: yield* makePersistedServerRuntimeState({
@@ -869,6 +967,62 @@ describe("t3 pair", () => {
       assert.notInclude(String(error), "by hand to see why");
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
+
+  it.effect("says to start Tailscale when it is stopped", () =>
+    withDescriptorServer((origin) =>
+      Effect.gen(function* () {
+        const baseDir = yield* makeFixtureDir("t3-pair-ts-stopped-");
+        yield* persistServerRuntimeState({
+          path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+          state: yield* makePersistedServerRuntimeState({
+            config: { host: "127.0.0.1", devUrl: undefined },
+            port: Number(new URL(origin).port),
+          }),
+        });
+        const spawner = ChildProcessSpawner.make((command) => {
+          const { args } = command as unknown as { readonly args: ReadonlyArray<string> };
+          const changesServe = args[0] === "serve" && args[1] !== "status";
+          const exitCode = ChildProcessSpawner.ExitCode(changesServe ? 1 : 0);
+          // `tailscale down` keeps Self from the last netmap.
+          const stdout =
+            args[0] === "status"
+              ? '{"BackendState":"Stopped","Self":{"DNSName":"pair-test.invalid.","CapMap":{"https":null}}}'
+              : changesServe
+                ? ""
+                : "{}";
+          return Effect.succeed(
+            ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(1),
+              exitCode: Effect.succeed(exitCode),
+              exitStatus: Effect.succeed({ _tag: "Exited", code: exitCode }),
+              isRunning: Effect.succeed(false),
+              kill: () => Effect.void,
+              unref: Effect.succeed(Effect.void),
+              stdin: Sink.drain,
+              stdout: Stream.make(new TextEncoder().encode(stdout)),
+              stderr: changesServe
+                ? Stream.make(new TextEncoder().encode("Tailscale is stopped.\n"))
+                : Stream.empty,
+              all: Stream.empty,
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+            }),
+          );
+        });
+
+        const error = yield* provideCliTestLayers(
+          runCli(["pair", "--base-dir", baseDir, "--tailscale"]).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.provideService(HostProcess.Platform, "linux"),
+            Effect.flip,
+          ),
+        );
+
+        assert.match(String(error), /stopped|not running/i);
+        assert.include(String(error), "tailscale up");
+      }),
+    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
 });
 
 describe("auth session revoke", () => {
@@ -919,7 +1073,7 @@ describe("auth session revoke", () => {
   ] as const)("$label", ({ recorded, lockHeld, server, outcome }) =>
     provideCliTestLayers(
       Effect.gen(function* () {
-        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-cli-revoke-test-"));
+        const baseDir = yield* makeFixtureDir("t3-cli-revoke-test-");
         const statePath = NodePath.join(baseDir, "userdata", "server-runtime.json");
         const issued = JSON.parse(
           yield* captureStdout(
@@ -1021,9 +1175,7 @@ describe("auth scope options", () => {
     "issues and persists only the selected scopes for auth $group $action",
     ({ group, action }) =>
       Effect.gen(function* () {
-        const baseDir = NodeFS.mkdtempSync(
-          NodePath.join(NodeOS.tmpdir(), "t3-cli-auth-scopes-test-"),
-        );
+        const baseDir = yield* makeFixtureDir("t3-cli-auth-scopes-test-");
         const output = yield* captureStdout(
           runCli([
             "auth",
@@ -1088,7 +1240,7 @@ describe("auth pairing create --base-url", () => {
     "rejects %s before issuing a token",
     (baseUrl) =>
       Effect.gen(function* () {
-        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-cli-base-url-test-"));
+        const baseDir = yield* makeFixtureDir("t3-cli-base-url-test-");
         const error = yield* runCli([
           "auth",
           "pairing",
@@ -1120,7 +1272,7 @@ describe("auth pairing create --base-url", () => {
     "prints a pair URL for %s",
     (baseUrl) =>
       Effect.gen(function* () {
-        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-cli-base-url-test-"));
+        const baseDir = yield* makeFixtureDir("t3-cli-base-url-test-");
         const output = yield* captureStdout(
           runCli([
             "auth",
@@ -1152,7 +1304,7 @@ describe("scripted auth output", () => {
     ].map((command) => ({ command, label: command.join(" ") })),
   )("prints only the result for $label after removing an abandoned upload", ({ command }) =>
     Effect.gen(function* () {
-      const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-cli-quiet-test-"));
+      const baseDir = yield* makeFixtureDir("t3-cli-quiet-test-");
       const attachmentsDir = NodePath.join(baseDir, "userdata", "attachments");
       NodeFS.mkdirSync(attachmentsDir, { recursive: true });
       // An abandoned upload makes config resolution log that it removed it.

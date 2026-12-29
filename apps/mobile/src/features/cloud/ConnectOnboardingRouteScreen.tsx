@@ -61,7 +61,7 @@ function ConfiguredConnectOnboardingRouteScreen() {
         const result = await settlePromise(() => optOutOfConnectOnboarding(userId));
         reportAtomCommandResult(result, { label: "connect onboarding opt-out" });
       }
-      navigation.goBack();
+      if (navigation.isFocused()) navigation.goBack();
     })();
   };
 
