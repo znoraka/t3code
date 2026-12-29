@@ -1029,11 +1029,7 @@ export function PullRequestDetailPanel({
   const startAgentReview = async () => {
     if (handoff !== null) return;
     setHandoff("agent-review");
-    try {
-      await agentReview.start(reviewVariant);
-    } finally {
-      setHandoff(null);
-    }
+    await agentReview.start(reviewVariant).finally(() => setHandoff(null));
   };
   // [FORK] end
   const canOperateThread = useEnvironmentScope(actingEnvironmentId, AuthOrchestrationOperateScope);
