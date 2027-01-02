@@ -2,6 +2,8 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { msg, type Msg } from "gt-react";
 
+import { isElectron } from "./env";
+
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
   off: msg({ context: "notification setting, no notifications or sound" })`Off`,
@@ -94,12 +96,28 @@ const NOTE_GAP_SECONDS = 0.05;
 export function unlockNotificationAudio() {
   // Firefox's dom.webaudio.enabled=false removes AudioContext.
   if (typeof AudioContext === "undefined") return;
+  // Chromium's audio process starts with the first AudioContext and stays until the app quits, so
+  // desktop, which needs no gesture, waits for the first alert.
+  if (isElectron) return;
   audioContext ??= new AudioContext();
   void audioContext.resume().catch(() => undefined);
 }
 
-export function playNotificationSound(kind: "completion" | "input", shouldPlay: () => boolean) {
-  if (!audioContext || audioContext.state !== "running" || !shouldPlay()) return;
+export async function playNotificationSound(
+  kind: "completion" | "input",
+  shouldPlay: () => boolean,
+) {
+  if (typeof AudioContext === "undefined" || !shouldPlay()) return;
+  if (isElectron) {
+    audioContext ??= new AudioContext();
+    try {
+      await audioContext.resume();
+    } catch {
+      return;
+    }
+    if (!shouldPlay()) return;
+  }
+  if (audioContext?.state !== "running") return;
   const context = audioContext;
   const now = context.currentTime;
   // Coalesce same-sound bursts to avoid clipping; input and completion alerts keep separate slots.
